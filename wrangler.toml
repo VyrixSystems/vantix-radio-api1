@@ -2,6 +2,15 @@ name = "vantix-radio-api1"
 main = "worker.js"
 compatibility_date = "2026-11-30"
 
+# ...
+[vars]
+LASTFM_API_KEY = "07b85fdcdc0e05c1a31c90ff075d9f94"
+SPOTIFY_CLIENT_ID = "e335ef5058df43abaf6cc007274c502f"
+SPOTIFY_CLIENT_SECRET = "3705d9c5c9c04fd79112e43bd9efc9df"
+YOUTUBE_API_KEY = "AIzaSyBxqC8zfAP7chnAQibsFPZrLmNSjdXQLYA"
+# ...
+
+
 # Add api.vantixradio.online as a Custom Domain in
 # Cloudflare Dashboard > Workers & Pages > vantix-radio-api
 # > Settings > Domains & Routes.
