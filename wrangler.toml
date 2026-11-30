@@ -8,6 +8,10 @@ workers_dev = true
 directory = "./public"
 binding = "ASSETS"
 
+[observability.logs]
+enabled = true
+invocation_logs = true
+
 
 # ...
 [vars]
