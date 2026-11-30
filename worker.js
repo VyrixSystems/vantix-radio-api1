@@ -1,4 +1,3 @@
-
 const BACKEND = "https://broadcast.vyrixhosting.tech";
 
 const ALLOWED_ORIGINS = new Set([
@@ -22,6 +21,24 @@ const ARTWORK_KEYS = new Set([
   "art_url",
   "artwork_url"
 ]);
+
+// =============================================
+// PROVIDER CONFIGURATION
+// =============================================
+
+function isSoundCloudEnabled(env) {
+  return Boolean(
+    env.SOUNDCLOUD_CLIENT_ID &&
+    env.SOUNDCLOUD_CLIENT_SECRET
+  );
+}
+
+function isSpotifyEnabled(env) {
+  return Boolean(
+    env.SPOTIFY_CLIENT_ID &&
+    env.SPOTIFY_CLIENT_SECRET
+  );
+}
 
 // =============================================
 // ROUTING
@@ -123,6 +140,8 @@ function rewriteArtworkUrls(value, publicOrigin) {
     return value;
   }
 
+  const backendHostname = new URL(BACKEND).hostname;
+
   for (const [key, item] of Object.entries(value)) {
     if (
       ARTWORK_KEYS.has(key.toLowerCase()) &&
@@ -133,7 +152,7 @@ function rewriteArtworkUrls(value, publicOrigin) {
         const parsed = new URL(item, BACKEND);
 
         if (
-          parsed.hostname === new URL(BACKEND).hostname &&
+          parsed.hostname === backendHostname &&
           parsed.pathname.startsWith("/api/station/")
         ) {
           value[key] =
@@ -238,13 +257,11 @@ async function getAppleMusicArtwork(artist, title) {
 }
 
 // =============================================
-// SPOTIFY
+// SPOTIFY AUTHENTICATION
 // =============================================
 
 async function getSpotifyToken(env) {
-  if (!env.SPOTIFY_CLIENT_ID || !env.SPOTIFY_CLIENT_SECRET) {
-    return null;
-  }
+  if (!isSpotifyEnabled(env)) return null;
 
   if (spotifyToken && Date.now() < spotifyTokenExpires) {
     return spotifyToken;
@@ -285,6 +302,10 @@ async function getSpotifyToken(env) {
   }
 }
 
+// =============================================
+// SPOTIFY
+// =============================================
+
 async function getSpotifyArtwork(artist, title, env) {
   const token = await getSpotifyToken(env);
 
@@ -309,14 +330,12 @@ async function getSpotifyArtwork(artist, title, env) {
 
     const data = await response.json();
 
-    const match = (data?.tracks?.items || []).find(track => {
-      return (
-        normalize(track.name) === normalize(title) &&
-        track.artists.some(item =>
-          artistsMatch(item.name, artist)
-        )
-      );
-    });
+    const match = (data?.tracks?.items || []).find(track =>
+      normalize(track.name) === normalize(title) &&
+      track.artists.some(item =>
+        artistsMatch(item.name, artist)
+      )
+    );
 
     const album = match?.album;
 
@@ -354,10 +373,7 @@ async function getYouTubeArtwork(artist, title, env) {
     url.searchParams.set("part", "snippet");
     url.searchParams.set("type", "video");
     url.searchParams.set("maxResults", "10");
-    url.searchParams.set(
-      "q",
-      `${artist} ${title} official audio`
-    );
+    url.searchParams.set("q", `${artist} ${title} official audio`);
     url.searchParams.set("key", env.YOUTUBE_API_KEY);
 
     const response = await fetch(url, requestOptions());
@@ -414,11 +430,7 @@ async function getDeezerArtwork(artist, title) {
   try {
     const url = new URL("https://api.deezer.com/search");
 
-    url.searchParams.set(
-      "q",
-      `artist:"${artist}" track:"${title}"`
-    );
-
+    url.searchParams.set("q", `artist:"${artist}" track:"${title}"`);
     url.searchParams.set("limit", "10");
 
     const response = await fetch(url, requestOptions());
@@ -530,10 +542,10 @@ async function getMusicBrainzArtwork(artist, title) {
 // =============================================
 
 async function getSoundCloudToken(env) {
-  if (
-    !env.SOUNDCLOUD_CLIENT_ID ||
-    !env.SOUNDCLOUD_CLIENT_SECRET
-  ) {
+  // Completely disable SoundCloud if credentials are missing.
+  if (!isSoundCloudEnabled(env)) {
+    soundcloudToken = null;
+    soundcloudTokenExpires = 0;
     return null;
   }
 
@@ -566,6 +578,8 @@ async function getSoundCloudToken(env) {
 
     const data = await response.json();
 
+    if (!data.access_token) return null;
+
     soundcloudToken = data.access_token;
 
     soundcloudTokenExpires =
@@ -584,6 +598,11 @@ async function getSoundCloudToken(env) {
 // =============================================
 
 async function getSoundCloudArtwork(artist, title, env) {
+  // Do not even attempt a request when disabled.
+  if (!isSoundCloudEnabled(env)) {
+    return null;
+  }
+
   const token = await getSoundCloudToken(env);
 
   if (!token) return null;
@@ -660,11 +679,17 @@ async function resolveArtwork(artist, title, env) {
     () => getDeezerArtwork(artist, title),
     () => getYouTubeArtwork(artist, title, env),
     () => getLastFmArtwork(artist, title, env),
-    () => getMusicBrainzArtwork(artist, title),
-    () => getSoundCloudArtwork(artist, title, env)
+    () => getMusicBrainzArtwork(artist, title)
   ];
 
-  // Run providers concurrently, but keep priority order.
+  // Add SoundCloud only when both credentials are configured.
+  if (isSoundCloudEnabled(env)) {
+    providers.push(
+      () => getSoundCloudArtwork(artist, title, env)
+    );
+  }
+
+  // Run providers concurrently while retaining priority order.
   const results = await Promise.allSettled(
     providers.map(provider => provider())
   );
@@ -725,11 +750,7 @@ async function enhanceNowPlaying(data, env) {
       artist.trim() &&
       title.trim()
     ) {
-      const artwork = await resolveArtwork(
-        artist,
-        title,
-        env
-      );
+      const artwork = await resolveArtwork(artist, title, env);
 
       if (artwork?.url) {
         value.art = artwork.url;
@@ -786,11 +807,7 @@ async function handleArtwork(url, env, cors) {
     }, 400, Object.fromEntries(cors));
   }
 
-  const artwork = await resolveArtwork(
-    artist,
-    title,
-    env
-  );
+  const artwork = await resolveArtwork(artist, title, env);
 
   return jsonResponse({
     success: true,
@@ -820,19 +837,13 @@ function healthResponse(env) {
     build_time: env.BUILD_TIME || null,
     timestamp: new Date().toISOString(),
     providers: {
-      spotify: Boolean(
-        env.SPOTIFY_CLIENT_ID &&
-        env.SPOTIFY_CLIENT_SECRET
-      ),
+      spotify: isSpotifyEnabled(env),
       apple_music: true,
       youtube_music: Boolean(env.YOUTUBE_API_KEY),
       deezer: true,
       lastfm: Boolean(env.LASTFM_API_KEY),
       musicbrainz: true,
-      soundcloud: Boolean(
-        env.SOUNDCLOUD_CLIENT_ID &&
-        env.SOUNDCLOUD_CLIENT_SECRET
-      )
+      soundcloud: isSoundCloudEnabled(env)
     }
   });
 }
@@ -870,8 +881,10 @@ export default {
     }
 
     try {
-      if (url.pathname === "/health" ||
-          url.pathname === "/api/status") {
+      if (
+        url.pathname === "/health" ||
+        url.pathname === "/api/status"
+      ) {
         const response = healthResponse(env);
 
         if (request.method === "HEAD") {
@@ -898,11 +911,7 @@ export default {
       }
 
       if (url.pathname === "/api/artwork") {
-        const response = await handleArtwork(
-          url,
-          env,
-          cors
-        );
+        const response = await handleArtwork(url, env, cors);
 
         if (request.method === "HEAD") {
           return new Response(null, {
