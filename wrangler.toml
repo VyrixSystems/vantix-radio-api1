@@ -1,0 +1,7 @@
+name = "vantix-radio-api1"
+main = "worker.js"
+compatibility_date = "2026-11-30"
+
+# Add api.vantixradio.online as a Custom Domain in
+# Cloudflare Dashboard > Workers & Pages > vantix-radio-api
+# > Settings > Domains & Routes.
