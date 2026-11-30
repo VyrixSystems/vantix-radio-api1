@@ -11,6 +11,17 @@ const ARTWORK_CACHE_TTL = 86400;
 let spotifyToken = null;
 let spotifyTokenExpires = 0;
 
+const ARTWORK_KEYS = new Set([
+  "art",
+  "artwork",
+  "art_url",
+  "artwork_url"
+]);
+
+// ---------------------------------------------
+// ROUTING
+// ---------------------------------------------
+
 function isAllowedPath(path) {
   return (
     path === "/api/nowplaying_static/vantix_radio.json" ||
@@ -21,6 +32,10 @@ function isAllowedPath(path) {
   );
 }
 
+// ---------------------------------------------
+// CORS
+// ---------------------------------------------
+
 function corsHeaders(origin) {
   const headers = new Headers();
 
@@ -29,15 +44,15 @@ function corsHeaders(origin) {
     headers.set("Vary", "Origin");
   }
 
-  headers.set(
-    "Access-Control-Allow-Methods",
-    "GET, HEAD, OPTIONS"
-  );
-
+  headers.set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
   headers.set("Access-Control-Allow-Headers", "Content-Type");
 
   return headers;
 }
+
+// ---------------------------------------------
+// RESPONSES
+// ---------------------------------------------
 
 function jsonResponse(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -50,6 +65,10 @@ function jsonResponse(data, status = 200, headers = {}) {
   });
 }
 
+// ---------------------------------------------
+// NORMALIZATION
+// ---------------------------------------------
+
 function normalize(value) {
   return String(value || "")
     .toLowerCase()
@@ -58,6 +77,10 @@ function normalize(value) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+// ---------------------------------------------
+// ARTWORK URL REWRITING
+// ---------------------------------------------
 
 function rewriteArtworkUrls(value, publicOrigin) {
   if (Array.isArray(value)) {
@@ -70,16 +93,9 @@ function rewriteArtworkUrls(value, publicOrigin) {
     return value;
   }
 
-  const artworkKeys = new Set([
-    "art",
-    "artwork",
-    "art_url",
-    "artwork_url"
-  ]);
-
   for (const [key, item] of Object.entries(value)) {
     if (
-      artworkKeys.has(key.toLowerCase()) &&
+      ARTWORK_KEYS.has(key.toLowerCase()) &&
       typeof item === "string" &&
       item.trim()
     ) {
@@ -104,9 +120,9 @@ function rewriteArtworkUrls(value, publicOrigin) {
   return value;
 }
 
-// ---------------------------------------------
+// =============================================
 // LAST.FM
-// ---------------------------------------------
+// =============================================
 
 async function getLastFmArtwork(artist, title, env) {
   if (!env.LASTFM_API_KEY) return null;
@@ -141,15 +157,69 @@ async function getLastFmArtwork(artist, title, env) {
       url: image["#text"],
       source: "lastfm"
     };
+
   } catch (error) {
     console.error("Last.fm artwork error:", error);
     return null;
   }
 }
 
-// ---------------------------------------------
+// =============================================
+// APPLE MUSIC / ITUNES
+// =============================================
+
+async function getAppleMusicArtwork(artist, title) {
+  try {
+    const url = new URL("https://itunes.apple.com/search");
+
+    url.searchParams.set("term", `${artist} ${title}`);
+    url.searchParams.set("entity", "song");
+    url.searchParams.set("media", "music");
+    url.searchParams.set("limit", "10");
+
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/json"
+      }
+    });
+
+    if (!response.ok) return null;
+
+    const data = await response.json();
+    const tracks = data.results || [];
+
+    const wantedArtist = normalize(artist);
+    const wantedTitle = normalize(title);
+
+    const match = tracks.find(track => {
+      return (
+        normalize(track.trackName) === wantedTitle &&
+        normalize(track.artistName) === wantedArtist
+      );
+    });
+
+    if (!match?.artworkUrl100) return null;
+
+    const artwork = match.artworkUrl100.replace(
+      /\/\d+x\d+bb\./,
+      "/1200x1200bb."
+    );
+
+    return {
+      url: artwork,
+      source: "apple_music",
+      apple_music_url: match.trackViewUrl || null
+    };
+
+  } catch (error) {
+    console.error("Apple Music artwork error:", error);
+    return null;
+  }
+}
+
+// =============================================
 // SPOTIFY
-// ---------------------------------------------
+// =============================================
 
 async function getSpotifyToken(env) {
   if (!env.SPOTIFY_CLIENT_ID || !env.SPOTIFY_CLIENT_SECRET) {
@@ -185,10 +255,12 @@ async function getSpotifyToken(env) {
     const data = await response.json();
 
     spotifyToken = data.access_token;
+
     spotifyTokenExpires =
       Date.now() + ((data.expires_in || 3600) - 60) * 1000;
 
     return spotifyToken;
+
   } catch (error) {
     console.error("Spotify authentication error:", error);
     return null;
@@ -203,9 +275,7 @@ async function getSpotifyArtwork(artist, title, env) {
   try {
     const query = `track:"${title}" artist:"${artist}"`;
 
-    const url = new URL(
-      "https://api.spotify.com/v1/search"
-    );
+    const url = new URL("https://api.spotify.com/v1/search");
 
     url.searchParams.set("q", query);
     url.searchParams.set("type", "track");
@@ -246,7 +316,7 @@ async function getSpotifyArtwork(artist, title, env) {
     if (!album?.images?.length) return null;
 
     const image = [...album.images]
-      .sort((a, b) => b.width - a.width)[0];
+      .sort((a, b) => (b.width || 0) - (a.width || 0))[0];
 
     if (!image?.url) return null;
 
@@ -255,15 +325,16 @@ async function getSpotifyArtwork(artist, title, env) {
       source: "spotify",
       spotify_url: match.external_urls?.spotify || null
     };
+
   } catch (error) {
     console.error("Spotify artwork error:", error);
     return null;
   }
 }
 
-// ---------------------------------------------
+// =============================================
 // YOUTUBE
-// ---------------------------------------------
+// =============================================
 
 async function getYouTubeArtwork(artist, title, env) {
   if (!env.YOUTUBE_API_KEY) return null;
@@ -277,7 +348,6 @@ async function getYouTubeArtwork(artist, title, env) {
     url.searchParams.set("type", "video");
     url.searchParams.set("maxResults", "5");
     url.searchParams.set("q", `${artist} ${title} official audio`);
-
     url.searchParams.set("key", env.YOUTUBE_API_KEY);
 
     const response = await fetch(url);
@@ -316,15 +386,16 @@ async function getYouTubeArtwork(artist, title, env) {
       youtube_url:
         `https://www.youtube.com/watch?v=${match.id.videoId}`
     };
+
   } catch (error) {
     console.error("YouTube artwork error:", error);
     return null;
   }
 }
 
-// ---------------------------------------------
+// =============================================
 // ARTWORK RESOLVER + CACHE
-// ---------------------------------------------
+// =============================================
 
 async function resolveArtwork(artist, title, env) {
   artist = String(artist || "").trim();
@@ -333,52 +404,63 @@ async function resolveArtwork(artist, title, env) {
   if (!artist || !title) return null;
 
   const cacheKey = new URL(
-    "https://artwork-cache.vyrix.internal/v1/" +
+    "https://artwork-cache.vyrix.internal/v2/" +
     encodeURIComponent(normalize(artist)) + "/" +
     encodeURIComponent(normalize(title))
   );
 
   const cacheRequest = new Request(cacheKey.toString());
-
   const cache = caches.default;
 
-  const cached = await cache.match(cacheRequest);
+  try {
+    const cached = await cache.match(cacheRequest);
 
-  if (cached) {
-    return cached.json();
+    if (cached) {
+      return await cached.json();
+    }
+  } catch (error) {
+    console.error("Artwork cache read error:", error);
   }
 
-  // Search sources concurrently.
-  // Selection order remains Last.fm, Spotify, YouTube.
+  const [lastfm, appleMusic, spotify, youtube] =
+    await Promise.all([
+      getLastFmArtwork(artist, title, env),
+      getAppleMusicArtwork(artist, title),
+      getSpotifyArtwork(artist, title, env),
+      getYouTubeArtwork(artist, title, env)
+    ]);
 
-  const [lastfm, spotify, youtube] = await Promise.all([
-    getLastFmArtwork(artist, title, env),
-    getSpotifyArtwork(artist, title, env),
-    getYouTubeArtwork(artist, title, env)
-  ]);
-
-  const result = lastfm || spotify || youtube;
+  const result =
+    lastfm ||
+    appleMusic ||
+    spotify ||
+    youtube;
 
   if (result) {
-    const cacheResponse = new Response(
-      JSON.stringify(result),
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": `public, max-age=${ARTWORK_CACHE_TTL}`
+    try {
+      const cacheResponse = new Response(
+        JSON.stringify(result),
+        {
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": `public, max-age=${ARTWORK_CACHE_TTL}`
+          }
         }
-      }
-    );
+      );
 
-    await cache.put(cacheRequest, cacheResponse);
+      await cache.put(cacheRequest, cacheResponse);
+
+    } catch (error) {
+      console.error("Artwork cache write error:", error);
+    }
   }
 
   return result;
 }
 
-// ---------------------------------------------
-// AZURACAST JSON MODIFICATION
-// ---------------------------------------------
+// =============================================
+// AZURACAST JSON ENHANCEMENT
+// =============================================
 
 async function enhanceNowPlaying(data, env) {
   async function process(value) {
@@ -389,7 +471,6 @@ async function enhanceNowPlaying(data, env) {
 
     if (!value || typeof value !== "object") return;
 
-    // AzuraCast song objects contain artist and title.
     const artist = value.artist;
     const title = value.title;
 
@@ -406,13 +487,16 @@ async function enhanceNowPlaying(data, env) {
       );
 
       if (artwork?.url) {
-        // Override artwork used by the frontend.
         value.art = artwork.url;
         value.artwork = artwork.url;
         value.art_url = artwork.url;
         value.artwork_url = artwork.url;
 
         value.artwork_source = artwork.source;
+
+        if (artwork.apple_music_url) {
+          value.apple_music_url = artwork.apple_music_url;
+        }
 
         if (artwork.spotify_url) {
           value.spotify_url = artwork.spotify_url;
@@ -434,9 +518,9 @@ async function enhanceNowPlaying(data, env) {
   return data;
 }
 
-// ---------------------------------------------
+// =============================================
 // DIRECT ARTWORK ENDPOINT
-// ---------------------------------------------
+// =============================================
 
 async function handleArtwork(url, env, cors) {
   const artist = url.searchParams.get("artist");
@@ -461,14 +545,15 @@ async function handleArtwork(url, env, cors) {
     title,
     artwork: artwork?.url || null,
     source: artwork?.source || "azuracast_fallback",
+    apple_music_url: artwork?.apple_music_url || null,
     spotify_url: artwork?.spotify_url || null,
     youtube_url: artwork?.youtube_url || null
   }, 200, Object.fromEntries(cors));
 }
 
-// ---------------------------------------------
+// =============================================
 // MAIN WORKER
-// ---------------------------------------------
+// =============================================
 
 export default {
   async fetch(request, env) {
@@ -503,7 +588,10 @@ export default {
         const response = await handleArtwork(url, env, cors);
 
         if (request.method === "HEAD") {
-          return new Response(null, response);
+          return new Response(null, {
+            status: response.status,
+            headers: response.headers
+          });
         }
 
         return response;
