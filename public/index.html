@@ -1,0 +1,658 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b0e14">
+
+  <title>Vantix Radio API — System Status</title>
+
+  <meta name="description" content="Live operational status of the Vantix Radio API and music artwork services.">
+
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --panel-light: #171e2b;
+      --border: #252e3d;
+      --text: #f3f6fb;
+      --muted: #8995a8;
+      --green: #23d18b;
+      --yellow: #f4bd50;
+      --red: #ff626e;
+      --accent: #8b70ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(
+          ellipse at top,
+          rgba(139, 112, 255, .13),
+          transparent 55%
+        ),
+        var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont,
+        "Segoe UI", sans-serif;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: min(920px, calc(100% - 36px));
+      margin: auto;
+    }
+
+    header {
+      padding: 25px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .brand {
+      font-weight: 800;
+      letter-spacing: -.5px;
+      font-size: 19px;
+    }
+
+    .brand span {
+      color: var(--accent);
+    }
+
+    .nav-label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    main {
+      padding: 65px 0 45px;
+    }
+
+    .eyebrow {
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 12px 0;
+      font-size: clamp(30px, 6vw, 43px);
+      letter-spacing: -1.8px;
+    }
+
+    .description {
+      color: var(--muted);
+      line-height: 1.7;
+      font-size: 14px;
+    }
+
+    .status-card {
+      margin-top: 35px;
+      padding: 27px;
+      background: linear-gradient(
+        145deg,
+        var(--panel-light),
+        var(--panel)
+      );
+      border: 1px solid var(--border);
+      border-radius: 16px;
+    }
+
+    .status-main {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .status-indicator {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--yellow);
+      box-shadow: 0 0 17px currentColor;
+      flex-shrink: 0;
+    }
+
+    .status-indicator.online {
+      background: var(--green);
+      color: var(--green);
+    }
+
+    .status-indicator.updating {
+      background: var(--yellow);
+      color: var(--yellow);
+      animation: pulse 1s infinite;
+    }
+
+    .status-indicator.offline {
+      background: var(--red);
+      color: var(--red);
+    }
+
+    @keyframes pulse {
+      50% {
+        opacity: .35;
+      }
+    }
+
+    .status-title {
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    .status-description {
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .status-meta {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    .meta-item {
+      padding: 16px;
+      background: rgba(0, 0, 0, .17);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-width: 0;
+    }
+
+    .meta-label {
+      color: var(--muted);
+      font-size: 11px;
+      margin-bottom: 9px;
+    }
+
+    .meta-value {
+      font-size: 13px;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .section {
+      margin-top: 35px;
+    }
+
+    .section-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+    }
+
+    h2 {
+      font-size: 16px;
+      margin: 0;
+    }
+
+    .provider-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .provider {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .provider-name {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .provider-state {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .provider-state.available {
+      color: var(--green);
+    }
+
+    .provider-state.unavailable {
+      color: var(--yellow);
+    }
+
+    .links {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .link-card {
+      display: block;
+      padding: 18px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      transition: .2s;
+    }
+
+    .link-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+
+    .link-card strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 7px;
+    }
+
+    .link-card small {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 25px 0;
+      margin-top: 55px;
+      color: var(--muted);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      main {
+        padding-top: 40px;
+      }
+
+      .status-meta {
+        grid-template-columns: 1fr;
+      }
+
+      .provider-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .links {
+        grid-template-columns: 1fr;
+      }
+
+      .status-card {
+        padding: 20px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+<header>
+  <div class="container nav">
+    <div class="brand">VANTIX <span>RADIO</span></div>
+    <div class="nav-label">API STATUS CENTER</div>
+  </div>
+</header>
+
+<main class="container">
+
+  <div class="eyebrow">SYSTEM MONITORING</div>
+
+  <h1>Service status</h1>
+
+  <p class="description">
+    Monitor the Vantix Radio API, artwork services and deployment
+    status in real time.
+  </p>
+
+  <section class="status-card">
+
+    <div class="status-main">
+      <div class="status-indicator" id="indicator"></div>
+
+      <div>
+        <div class="status-title" id="statusTitle">
+          Checking service...
+        </div>
+
+        <div class="status-description" id="statusDescription">
+          Connecting to the API.
+        </div>
+      </div>
+    </div>
+
+    <div class="status-meta">
+
+      <div class="meta-item">
+        <div class="meta-label">DEPLOYED BUILD</div>
+        <div class="meta-value" id="build">Checking...</div>
+      </div>
+
+      <div class="meta-item">
+        <div class="meta-label">GITHUB LATEST</div>
+        <div class="meta-value" id="latestBuild">Checking...</div>
+      </div>
+
+      <div class="meta-item">
+        <div class="meta-label">LAST CHECKED</div>
+        <div class="meta-value" id="lastChecked">--</div>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-heading">
+      <h2>Music providers</h2>
+      <span class="nav-label" id="providerCount">Waiting...</span>
+    </div>
+
+    <div class="provider-grid" id="providers">
+      <div class="provider">Loading providers...</div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-heading">
+      <h2>API endpoints</h2>
+    </div>
+
+    <div class="links">
+
+      <a class="link-card" href="/health" target="_blank">
+        <strong>Health Check</strong>
+        <small>Worker health information</small>
+      </a>
+
+      <a class="link-card" href="/api/status" target="_blank">
+        <strong>API Status</strong>
+        <small>Service and provider information</small>
+      </a>
+
+      <a class="link-card"
+         href="/api/artwork?artist=Example&title=Example"
+         target="_blank">
+        <strong>Artwork API</strong>
+        <small>Music artwork lookup endpoint</small>
+      </a>
+
+    </div>
+  </section>
+
+</main>
+
+<footer class="container">
+  <span>© <span id="year"></span> Vantix Radio</span>
+  <span>Powered by Cloudflare Workers</span>
+</footer>
+
+<script>
+  // =========================================
+  // CONFIGURATION
+  // =========================================
+
+  const API_URL = window.location.origin;
+
+  // Change this if your repository is different.
+  const GITHUB_REPO = "AstroMods/VantixRadioV2";
+  const GITHUB_BRANCH = "main";
+
+  const REFRESH_INTERVAL = 15000;
+
+  // =========================================
+  // ELEMENTS
+  // =========================================
+
+  const indicator = document.getElementById("indicator");
+  const statusTitle = document.getElementById("statusTitle");
+  const statusDescription =
+    document.getElementById("statusDescription");
+
+  const buildElement = document.getElementById("build");
+  const latestBuildElement =
+    document.getElementById("latestBuild");
+
+  const lastCheckedElement =
+    document.getElementById("lastChecked");
+
+  const providersElement =
+    document.getElementById("providers");
+
+  const providerCount =
+    document.getElementById("providerCount");
+
+  document.getElementById("year").textContent =
+    new Date().getFullYear();
+
+  // =========================================
+  // STATUS DISPLAY
+  // =========================================
+
+  function setStatus(status, description) {
+    indicator.className = "status-indicator";
+
+    if (status === "online") {
+      indicator.classList.add("online");
+      statusTitle.textContent = "Operational";
+    }
+
+    else if (status === "updating") {
+      indicator.classList.add("updating");
+      statusTitle.textContent = "Updating / Restarting";
+    }
+
+    else {
+      indicator.classList.add("offline");
+      statusTitle.textContent = "Offline";
+    }
+
+    statusDescription.textContent = description;
+  }
+
+  // =========================================
+  // PROVIDERS
+  // =========================================
+
+  function renderProviders(providers) {
+    if (!providers) return;
+
+    const names = {
+      spotify: "Spotify",
+      apple_music: "Apple Music",
+      youtube_music: "YouTube Music",
+      deezer: "Deezer",
+      lastfm: "Last.fm",
+      musicbrainz: "MusicBrainz",
+      soundcloud: "SoundCloud"
+    };
+
+    const entries = Object.entries(names);
+
+    providersElement.innerHTML = entries.map(([key, name]) => {
+      const enabled = providers[key] === true;
+
+      return `
+        <div class="provider">
+          <span class="provider-name">${name}</span>
+          <span class="provider-state ${
+            enabled ? "available" : "unavailable"
+          }">
+            ${enabled ? "Configured" : "Not configured"}
+          </span>
+        </div>
+      `;
+    }).join("");
+
+    const count = entries.filter(
+      ([key]) => providers[key] === true
+    ).length;
+
+    providerCount.textContent =
+      `${count} / ${entries.length} configured`;
+  }
+
+  // =========================================
+  // GITHUB BUILD CHECK
+  // =========================================
+
+  async function getLatestBuild() {
+    const url =
+      `https://api.github.com/repos/${GITHUB_REPO}` +
+      `/commits/${encodeURIComponent(GITHUB_BRANCH)}`;
+
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/vnd.github+json"
+      },
+      cache: "no-store"
+    });
+
+    if (!response.ok) {
+      throw new Error("GitHub build lookup failed");
+    }
+
+    const data = await response.json();
+
+    return {
+      sha: data.sha,
+      shortSha: data.sha.substring(0, 7),
+      date: data.commit?.committer?.date || null
+    };
+  }
+
+  // =========================================
+  // API HEALTH CHECK
+  // =========================================
+
+  async function getHealth() {
+    const response = await fetch(
+      `${API_URL}/health?t=${Date.now()}`,
+      {
+        cache: "no-store",
+        signal: AbortSignal.timeout(7000)
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error("API health check failed");
+    }
+
+    return await response.json();
+  }
+
+  // =========================================
+  // MAIN MONITOR
+  // =========================================
+
+  async function checkStatus() {
+    let health = null;
+    let github = null;
+
+    const results = await Promise.allSettled([
+      getHealth(),
+      getLatestBuild()
+    ]);
+
+    if (results[0].status === "fulfilled") {
+      health = results[0].value;
+    }
+
+    if (results[1].status === "fulfilled") {
+      github = results[1].value;
+    }
+
+    lastCheckedElement.textContent =
+      new Date().toLocaleTimeString();
+
+    if (github) {
+      latestBuildElement.textContent =
+        github.shortSha;
+    } else {
+      latestBuildElement.textContent =
+        "Unavailable";
+    }
+
+    if (health) {
+      const deployed = health.version || "Unknown";
+
+      buildElement.textContent =
+        deployed === "development"
+          ? "Development"
+          : deployed.substring(0, 7);
+
+      renderProviders(health.providers);
+
+      const deploymentPending =
+        github &&
+        deployed !== "development" &&
+        deployed !== github.sha &&
+        deployed.substring(0, 7) !== github.shortSha;
+
+      if (deploymentPending) {
+        setStatus(
+          "updating",
+          "A newer GitHub build was detected. Waiting for Cloudflare deployment."
+        );
+        return;
+      }
+
+      setStatus(
+        "online",
+        "The API Worker is responding normally."
+      );
+
+      return;
+    }
+
+    buildElement.textContent = "Unavailable";
+
+    if (github) {
+      setStatus(
+        "updating",
+        "The latest GitHub build is available, but the API is not responding. Deployment may be in progress."
+      );
+    } else {
+      setStatus(
+        "offline",
+        "The API cannot be reached. Please try again later."
+      );
+    }
+  }
+
+  // =========================================
+  // START MONITOR
+  // =========================================
+
+  checkStatus();
+
+  setInterval(checkStatus, REFRESH_INTERVAL);
+
+</script>
+
+</body>
+</html>
